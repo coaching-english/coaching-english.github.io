@@ -15,6 +15,9 @@
    구글 계정 정보 없이(credentials omit) 웹앱 화면을 받아 띄우고, google.script.run · url · history 를 대신 만든다.
    주소 뒤 ?p=lec 등은 그대로 웹앱에 넘긴다. 웹앱 주소가 바뀌면 EXEC 만 고친다. 이 파일엔 코드·학생 정보가 없다. */
 var EXEC = 'https://script.google.com/macros/s/AKfycbwhsDB30ymb1nHOWs00DpQA8qTBrxJWJFzJ9EGL0OV_4EnJVAMmL8dx81EL8fNGHG4/exec';
+/* 🧪 연습본 (?x=practice) — DB 이전 연습 확인용, 정해진 주소만 */
+var XQ = new URLSearchParams(location.search).get('x') || '';
+if (XQ === 'practice') EXEC = 'https://script.google.com/macros/s/AKfycbzULerRDE5yBFWuhqXgxaBPMGOTuHSmDA3GjBDu4mQ0PmdK0mX6MaNiMjbigOFT9K4P/exec';
 var HERE = location.origin + location.pathname;
 var TITLES = { track: '코칭 트랙 수강 신청', lec: '코칭 스터디룸', board: '코칭잉글리쉬 현황판', status: '코칭잉글리쉬 현황판', self: '코칭잉글리쉬 할 일 체크',
   boss: '코칭 원장', tools: '코칭 분석', admin: '코칭 관리', work: '코칭 채점쌤', grade: '코칭 채점쌤' };
@@ -62,15 +65,24 @@ function wDone(ok) {
   clearInterval(W_IV); var s = (Date.now() - W_T0) / 1000;
   if (ok && s < 60) try { var a = JSON.parse(localStorage.getItem('outWait') || '[]'); a.push(Math.round(s * 10) / 10); localStorage.setItem('outWait', JSON.stringify(a.slice(-5))); } catch (e) {}
 }
-var qs = new URLSearchParams(location.search); qs.set('raw', '1');
-fetch(EXEC + '?' + qs.toString(), { credentials: 'omit' })
-  .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+var qs = new URLSearchParams(location.search); qs.set('raw', '1'); qs.delete('r');
+/* ⚡ 스터디룸 화면 파일을 기기에 기억 (2026-11-27 — 화면 글 받기만 5초): 기억해 둔 화면을 바로 띄우고, 뒤에서 새 화면을 받아 다음번을 위해 바꿔 둠.
+   🔄 새로고침(주소에 r=)이면 기억한 것 말고 새로 받음. 화면 파일엔 학생 정보가 없음 */
+var PG = new URLSearchParams(location.search).get('p') || '', CK = 'outHtml:' + XQ + ':' + PG, CACHE_OK = PG === 'lec';
+var FRESH = new URLSearchParams(location.search).has('r'), RAWURL = EXEC + '?' + qs.toString();
+var cachedHtml = null;
+if (CACHE_OK && !FRESH) try { cachedHtml = localStorage.getItem(CK); } catch (e) {}
+function refreshJs() {   // 띄운 화면 안에서 4초 뒤 새 화면을 받아 기억 (지금 화면은 그대로)
+  return '<script>setTimeout(function(){try{fetch(' + JSON.stringify(RAWURL) + ',{credentials:"omit"}).then(function(r){return r.ok?r.text():"";}).then(function(t){if(t&&t.length>2000&&t.indexOf("<")>=0)try{localStorage.setItem(' + JSON.stringify(CK) + ',t);}catch(e){}}).catch(function(){});}catch(e){}},4000);<\/script>';
+}
+(cachedHtml ? Promise.resolve(cachedHtml) : fetch(RAWURL, { credentials: 'omit' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }))
   .then(function (html) {
     if (html.indexOf('<') < 0) throw new Error('화면이 아님');
+    if (CACHE_OK && !cachedHtml && html.length > 2000) try { localStorage.setItem(CK, html); } catch (e) {}
     html = html.split(EXEC).join(HERE);   // 앱 이동 줄·새로고침 주소를 바깥 주소로
     var title = TITLES[new URLSearchParams(location.search).get('p') || ''] || '코칭잉글리쉬';
     var IC = ({ admin: '-admin', grade: '-grade', work: '-grade', tools: '-tools', boss: '-boss' })[new URLSearchParams(location.search).get('p') || ''] || '';   // 앱마다 홈 화면 아이콘 (2026-11-14): 관리 ADMIN · 채점쌤(채점+근무) · 분석 · 원장 · 스터디룸
-    var head = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + title + '</title>' +
+    var head = (CACHE_OK && cachedHtml ? refreshJs() : '') + '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + title + '</title>' +
       '<link rel="manifest" href="manifest' + (IC || (new URLSearchParams(location.search).get('p') === 'lec' ? '-lec' : '')) + '.json"><link rel="icon" href="icon' + IC + '-32.png"><link rel="apple-touch-icon" href="icon' + IC + '-180.png"><meta name="theme-color" content="#1f2a5c">';
     html = /<head>/i.test(html) ? html.replace(/<head>/i, '<head>' + head) : '<!DOCTYPE html><html><head>' + head + '</head><body>' + html + '</body></html>';
     wDone(true);
